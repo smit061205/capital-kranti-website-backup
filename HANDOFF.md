@@ -12,12 +12,10 @@ The paper's website and its Aavtikal section, with their own news engine. Split 
   The deck's notes are in `docs/buildathon/` (not committed: `DECK.md` carries the user's phone and email).
 - **Vercel Pro since 14 Nov** (the free plan paused the site). Deploys and bots drive the cost: merge website changes
   together; robots.txt turns away AI training crawlers and SEO tools, keeping search and AI-answer bots (`app/robots.ts`).
-- **The editor approves sensitive and important website stories** (the user, 19 Nov, replacing 30 Oct's "no approvals"):
-  a sensitive story or one of importance `approveFrom` (9) or more is saved `held` with a `hold_reason`, gets its English,
-  Hindi and photo while it waits, and goes up when the editor presses Publish on his page's news tab (or Publish all) or
-  ✅ in Telegram (`lib/editor.ts decideStory`, `lib/telegram.ts askApproval`); then it is dated that moment and sends its
-  breaking alert. ❌ / "Don't" withdraws it. The rest go up after their checks, as before. Watch how many wait each day;
-  `approveFrom` is the knob.
+- **No approval for news again (the user, 22 Nov, after the Buildathon):** the editor's Publish for sensitive and
+  important stories (19 Nov) is removed; every story goes up after its fact check, as since 30 Oct. The stories that
+  were still waiting went up once at their own time (`engine/run.ts settleApprovals`). Instagram sets and video Reels
+  still wait for the editor.
 - **Listen** (the deck's "Gemini speech models"): every story and the day's brief read aloud by Gemini 3.8 Flash-Lite
   TTS with `GOOGLE_AI_KEY`, the phone's own voice when that fails (README, "Listen"). The request shape (Interactions
   API) was checked only against Google's docs and a refused dummy key: if `/api/listen?…&part=0` answers 502, the
