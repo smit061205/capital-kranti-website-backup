@@ -1,12 +1,19 @@
-// How the website is doing, in public figures only: the hourly runs (how late
-// GitHub started them, whether the sources answered), today's use of the free
-// plans' ceilings, and the stories waiting for their English.
+// How the website is doing: in public, counts only (stories, the day's news judged, the engine's rounds); with ?full=1,
+// for a signed-in editor or the publish key, also the rounds' logs, the free plans' and the paid backup's use, and the
+// database's heaviest questions (23 Nov: those were public, the AI spend and the code's queries among them). The full
+// answer is never kept by the CDN; the public one a minute.
+import { cookies } from "next/headers";
+import { authorized } from "@/lib/auth.ts";
 import { db } from "@/lib/db.ts";
-import { engineRounds } from "@/lib/editor.ts";
+import { COOKIE, editorOf, engineRounds } from "@/lib/editor.ts";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const full = new URL(req.url).searchParams.get("full") === "1";
+  if (full && !editorOf((await cookies()).get(COOKIE)?.value) && !authorized(req)) {
+    return Response.json({ error: "sign in on the editor page first" }, { status: 401, headers: { "cache-control": "private, no-store" } });
+  }
   const sql = db();
   if (!sql) return Response.json({ error: "no database" }, { status: 500 });
   const [runs, usage, waiting, counts] = await Promise.all([
@@ -69,32 +76,33 @@ export async function GET() {
   // ran out in four days); their wording is the code's own, with $1 for the values
   const heavy = async () => (await sql.query(`select calls::int, rows::bigint::text as rows, round(mean_exec_time)::int as ms, left(regexp_replace(query, '\\s+', ' ', 'g'), 160) as query
       from pg_stat_statements where dbid = (select oid from pg_database where datname = current_database()) order by pg_stat_statements.rows desc limit 15`));
-  const reads = await heavy().catch(async () => {
+  const reads = !full ? null : await heavy().catch(async () => {
     await sql.query(`create extension if not exists pg_stat_statements`).catch(() => null);
     return heavy().catch((e) => String(e));
   });
+  const logOf = (l: unknown) => (full ? l ?? [] : undefined);
   return Response.json({
     ...counts[0], photos, speed: { region: process.env.VERCEL_REGION ?? null, db_ms: dbMs },
     aavtikal: {
       held: held[0]?.n ?? null, tried_again: String(redone[0]?.value ?? "").split("\n").filter(Boolean),
       articles: arts,
       desk: deskRuns.map((r) => ({ id: r.id, started_at: r.started_at, finished_at: r.finished_at, ok: r.ok,
-        counts: Object.fromEntries(Object.entries(r.details ?? {}).filter(([, v]) => typeof v === "number")), error: r.details?.error ?? null, log: r.details?.log ?? [] })),
+        counts: Object.fromEntries(Object.entries(r.details ?? {}).filter(([, v]) => typeof v === "number")), error: r.details?.error ?? null, log: logOf(r.details?.log) })),
     },
     last_day: { ...quality[0], photos: photoWhy, per_hour: perHour },
-    database_reads: reads,
+    ...(full ? { database_reads: reads } : {}),
     stories_by_state: waiting,
     news_by_day: { items: itemsByDay, events: clustersByDay },
     engine_rounds: await engineRounds(sql).catch((e) => String(e)),
-    usage,
+    ...(full ? { usage } : {}),
     runs: runs.map((r) => ({
       id: r.id, kind: r.kind, ok: r.ok, scheduled_for: r.scheduled_for, started_at: r.started_at, finished_at: r.finished_at,
       late_minutes: r.scheduled_for ? Math.round((Date.parse(r.started_at) - Date.parse(r.scheduled_for)) / 60000) : null,
       sources: (r.details?.sources ?? []).map((s: { name: string; status: number; items?: number; ms: number }) => ({ name: s.name, status: s.status, items: s.items, ms: s.ms })),
       stories: r.details?.stories ?? null, done: r.details?.done, error: r.details?.error,
-      ...(r.kind === "engine" ? { steps: r.details?.steps ?? null, log: (r.details?.log ?? []).slice(-40) } : {}),
+      ...(r.kind === "engine" ? { steps: r.details?.steps ?? null, log: logOf((r.details?.log ?? []).slice(-40)) } : {}),
     })),
   // kept a minute by the CDN (5 Nov: each look ran a dozen queries; the engine's rounds are 15 minutes apart, so a minute
   // old is as good as now)
-  }, { headers: { "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=60" } });
+  }, { headers: { "cache-control": full ? "private, no-store" : "public, max-age=0, s-maxage=60, stale-while-revalidate=60" } });
 }

@@ -659,12 +659,29 @@ async function make(sql: Sql, subj: Subject, id: string, date: string, log: (s: 
 const sourcesJson = (src: Source[]) => JSON.stringify(src.map((s) => ({ name: s.name, url: s.url, trust: s.official ? "official" : "outlet" })));
 const madeLine = (m: Made) => `${m.words} words, ${m.figs.length} figure(s) (${m.figs.filter((g) => g.kind === "image").length} pictures), a photo${m.en ? ", English" : ""}${m.hi ? ", Hindi" : ""}`;
 
+/** what a lasting subject of each section looks like: something a camera can photograph (23 Nov: one list of machines for
+ *  every section sent a submersible, a Mars rover's laser, a nuclear reactor and a particle collider to the AI section) */
+const LASTING_KINDS: Record<Beat, string> = {
+  ai: `an AI system at work that can be photographed: a robot or humanoid that uses AI, a self-driving car or drone, an AI
+supercomputer or data centre, an AI chip, an AI used in Indian hospitals, farms or courts, a famous AI (AlphaFold, AlphaGo, a speech or
+translation system such as Bhashini) shown through the machines and people that use it. It must be about artificial intelligence itself:
+a machine or mission that merely uses computers is NOT an AI subject`,
+  tech: `a chip or computer, a phone, a telecom or satellite-internet network, an undersea cable, a power plant, a battery or electric
+vehicle, a railway or aircraft technology, a cybersecurity system with real hardware`,
+  science: `a spacecraft or space mission, a telescope, a particle accelerator, a research ship or station, a vaccine or medicine and
+how it was made, a natural wonder and the science of it`,
+};
+/** the AI section's subjects must name AI (the model's first choice is checked: engine/desk.ts lastingSubject) */
+const AI_WORDS = /\b(ai|a\.i\.|artificial intelligence|machine learning|deep learning|neural|robot\w*|humanoid|autonomous|self-driving|driverless|drone|llm|language model|chatbot|gpu|tpu|accelerator chip|data cent(re|er)|supercomput\w*|computer vision|speech recognition|alphafold|alphago|bhashini|gemini|chatgpt)\b/i;
+
 const LASTING = (beat: Beat) => `You are the editor of Aavtikal, a Gujarati magazine of deep explainers. Today's news gave no subject for its
-${beat.toUpperCase()} section (${BEAT_WORDS[beat]}), so choose ONE lasting explainer subject Indian readers would value: an important
-technology, machine, mission, discovery or famous system, one with a solid English Wikipedia article full of facts and numbers.
-It must be something a camera can photograph, since every article opens with a real photograph: a machine, a chip, a robot, a spacecraft,
-a telescope, a laboratory, a supercomputer. Never an idea or method that exists only as a diagram (attention, tokenization, pruning).
-Never politics, a company's business, or a subject already covered (listed under COVERED).
+${beat.toUpperCase()} section (${BEAT_WORDS[beat]}), so choose ONE lasting explainer subject Indian readers would value, one with a solid
+English Wikipedia article full of facts and numbers, and that belongs in the ${beat.toUpperCase()} section: ${LASTING_KINDS[beat]}.
+It must be something a camera can photograph, since every article opens with a real photograph. Never an idea or method that exists only
+as a diagram. Never politics, a company's business, or a subject already covered (listed under COVERED).
+Choose the angle too, and vary it: how it was built, what it has found or changed, how India uses it, its record numbers, what went wrong
+and what was learnt. Write the topic as a plain line naming the subject and the angle; never begin it with "The architecture and working
+mechanism of" or the like.
 Give the subject in one English line and the exact titles of 1 or 2 English Wikipedia articles on it.
 Reply with JSON only: {"topic":"","wiki":[""]}`;
 
@@ -703,6 +720,10 @@ async function lastingSubject(sql: Sql, beat: Beat, covered: string[], log: (s: 
   });
   if (!res.ok) { log(`${beat}: no lasting subject (${res.why.slice(0, 120)})`); return res.stop ? "stop" : res.busy ? "busy" : null; }
   log(`${beat} (a lasting subject): ${res.value.topic}`);
+  if (beat === "ai" && !AI_WORDS.test(`${res.value.topic} ${res.value.wiki.join(" ")}`)) {
+    log("  not an AI subject: another");
+    return tries < 2 ? lastingSubject(sql, beat, [res.value.topic, ...covered], log, tries + 1) : null;
+  }
   const twin = await alreadyCovered(sql, res.value.topic, covered);
   if (twin) { log(`  already written: ${twin}`); await addToList(sql, "desk_skipped", res.value.topic); return tries < 2 ? lastingSubject(sql, beat, [res.value.topic, ...covered], log, tries + 1) : null; }
   return { beat, topic: res.value.topic, wiki: res.value.wiki, leads: [] };

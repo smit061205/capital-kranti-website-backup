@@ -6,6 +6,30 @@ The paper's website and its Aavtikal section, with their own news engine. Split 
 
 ## Where it stands
 
+### What changed on 23 Nov (bug fixes; nothing new spent on AI)
+
+- **Ask the newsroom** answered "too busy" most of the day: it shared the engine's free Gemma and its per-minute
+  allowance. It now asks Flash Lite 3.5, then 3.1, then Gemma, each with no retries and a short wait, and when none
+  answers it lists the matching stories as links instead of an error. The engine stops 75 short of each Flash Lite's 500
+  a day so readers always have some (`WEBSITE.gemini.askReserve`, `engine/ai.ts engineDaily`). Its prompt now answers
+  every news question from the stories and refuses only non-news requests.
+- **`/api/status`** showed the AI spend, the engine's logs and the database's heaviest queries to anyone. The public
+  answer is counts only; `/api/status?full=1` (the editor signed in, or the publish key) has the rest and is never cached.
+- **Sitemaps:** `/sitemap.xml` is an index of `/sitemaps/pages.xml` and one file a week of stories
+  (`/sitemaps/w-YYYY-MM-DD.xml`, India's weeks); a past week is kept a day by the CDN, so Google's reads cost almost
+  nothing. The single file had grown past what the CDN keeps.
+- **Most read:** one reader's address counts at most five times a story a day (`db.ts countRead`), so refreshing can't
+  push a story up.
+- **Photos:** Commons and official photos that time out or aren't pictures no longer error (a redirect instead);
+  `/media` resizes only JPEG and PNG. Stories whose photo search failed only because the free models were busy are tried
+  again (`wikiphoto.ts BUSY_PHOTO`). On Pro the upload caps are raised (engine 400 a day, editor 400, share pictures
+  300, `BLOB_LIMIT` 30,000 a month, about ₹13): share pictures run again.
+- **Writing:** a story written whose fact check couldn't run (every checker busy) is kept for six hours
+  (`clusters.draft`) and only checked next round, not written again (saves the writing requests). Triage's English event
+  line drops stray Gujarati/Hindi letters so clusters match. A story page lists each source outlet once.
+- **Aavtikal:** lasting subjects (when the news has none) are asked for by section, so an AI article is about AI, and the
+  "architecture and working mechanism of …" headline is no longer suggested.
+
 ### What changed on 19 Nov (the Buildathon; read with the 11 Nov block below)
 
 - **Shortlisted:** Capital Kranti is on the Ahmedabad list of the Buildathon 2026; the City Buildathon is 20–21 Nov.
@@ -57,7 +81,7 @@ this block is right. The commit messages are the fullest record: `git log --no-m
   - a story's page renews itself weekly; engine-only pushes skip the deploy (`site/vercel.json`);
   - feeds and sitemaps are plain answers kept ten to thirty minutes by the CDN, not kept-ready pages (`lib/feeds.ts xml`);
   - every upload is counted (`lib/write.ts blobRoom`): share pictures stop below 400 left, the engine's photos below 120.
-    Share pictures are paused until about 4–6 Dec.
+    (23 Nov, on Pro: those caps were raised, see the 23 Nov block.)
 - **No `loading.tsx` anywhere (10 Nov), and don't add one.** With it Next kept every page as a grey skeleton with the real
   page hidden inside, shown by a script 0.3 s or more later: slow to open, hidden from Google's first read, links doing
   full reloads until it ran, and missing pages answering 200. Without it a missing story, day or article is a real 404.

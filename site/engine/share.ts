@@ -12,9 +12,9 @@ import { BLOB_KEEP, blobRoom, count, touched } from "../lib/write.ts";
 
 /** at most this many a run, so a run never holds Instagram's work up for long */
 const MOST = 12;
-/** at most this many a day: each picture is an upload to the photo store, whose free plan allows 2,000 in any 30 days
- *  for everything (7 Nov: a picture for every story without a photo, about 200 a day, took it to 1,700) */
-export const SHARE_A_DAY = 40;
+/** at most this many a day (40 on the free plan, whose photo store allowed 2,000 uploads a month for everything; on Pro
+ *  an upload costs a fraction of a paisa, 23 Nov): enough for every story of the day without a photo */
+export const SHARE_A_DAY = 300;
 
 /** Published stories of the last day with no photo after the engine has looked for one, and no picture yet, the most
  *  important first; none once the day's pictures are made or while the photo store is short of room (lib/write.ts

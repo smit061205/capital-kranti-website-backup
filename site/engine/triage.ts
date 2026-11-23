@@ -66,6 +66,9 @@ export function placeTier(tier: Tier, sourceWords: string, lang?: string): Tier 
   return ELSEWHERE.test(sourceWords) || (lang && lang !== "gu") ? "india" : tier;
 }
 
+/** an English line with any Indian script's letters taken out (and the spaces they leave) */
+export const english = (s: string) => s.replace(/[\u0900-\u0DFF]+/g, "").replace(/\s{2,}/g, " ").trim();
+
 function checkBatch(n: number) {
   return (v: unknown): Map<number, Triage> | null => {
     const list = (v as { items?: unknown[] })?.items;
@@ -74,13 +77,15 @@ function checkBatch(n: number) {
     for (const x of list as Record<string, unknown>[]) {
       const i = Number(x.i);
       if (!Number.isInteger(i) || i < 1 || i > n) continue;
-      const keys = (Array.isArray(x.keys) ? x.keys : []).map((k) => String(k).toLowerCase().trim()).filter(Boolean).slice(0, 10);
+      // the event line and its keywords are English; letters of another script a model let slip into them are taken out
+      // (23 Nov: "Sabarkantha cattle-reগুলোers"), as they would keep the event from matching its other reports
+      const keys = (Array.isArray(x.keys) ? x.keys : []).map((k) => english(String(k).toLowerCase())).filter(Boolean).slice(0, 10);
       out.set(i, {
         score: Math.max(0, Math.min(10, Number(x.score) || 0)),
         tier: TIERS.includes(x.tier as Tier) ? (x.tier as Tier) : "india",
         genres: (Array.isArray(x.genres) ? x.genres : []).filter((g): g is Genre => GENRES.includes(g as Genre)).slice(0, 2),
         sensitive: x.sensitive === true,
-        event: String(x.event ?? "").slice(0, 200),
+        event: english(String(x.event ?? "")).slice(0, 200),
         keys,
         debunk: String(x.debunk ?? "").slice(0, 300) || undefined,
       });

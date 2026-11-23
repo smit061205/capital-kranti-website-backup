@@ -1,7 +1,7 @@
 // "Ask the newsroom" (the user, 19 Nov, the Buildathon deck's "ask the paper"): a reader's question answered only from
 // the paper's own published stories, with links to them. The stories are found by the question's words
-// (db.ts storiesForQuestion, else the day's top stories); Gemma 4 on the paper's AI Studio key writes the answer
-// (app/api/ask, through the Vercel AI SDK). Never an Anthropic model (CLAUDE.md).
+// (db.ts storiesForQuestion, else the day's top stories); Gemini Flash Lite, else Gemma 4, on the paper's free AI Studio key
+// writes the answer (app/api/ask, through the Vercel AI SDK). Never an Anthropic model (CLAUDE.md).
 import { latestStories, storiesForQuestion } from "./db.ts";
 import { inLang, words } from "../components/cards.tsx";
 import { href } from "./i18n.ts";
@@ -9,6 +9,7 @@ import { SITE_URL } from "./site.ts";
 import type { Lang, Story } from "./types.ts";
 
 export const ASK = {
+  /** the last model tried, after Flash Lite (app/api/ask) */
   model: "gemma-4-26b-a4b-it",
   /** questions a day for the whole site, and for one reader (counted by a hash of their address, kept a day) */
   day: 600,
@@ -67,9 +68,10 @@ Answer ONLY from the numbered stories below, which the paper has published and f
 - After each fact, put the number of the story it comes from in square brackets, like [2].
 - Keep every number, name and date exactly as the story gives it. Never add anything the stories don't say, and never guess.
 - Each story shows the day it was published. When the answer comes from a story that is not from today (${today}), say that day, so the reader knows how old the news is.
-- If the stories don't answer the question, say in one sentence that the paper hasn't reported on it yet, and mention the closest story if one is related.
+- A question about what happened, a place, a person, the government, prices, the weather, sport or any event is a news question: answer it from the stories that bear on it, even if they answer only part of it.
+- If none of the stories bears on the question, say in one sentence that the paper hasn't reported on it yet, and mention the closest story if one is related.
 - Report, don't advise: no medical, legal or money advice, and no opinion on any party, leader or candidate.
-- If the question is not about news (a request to write, code, or chat), say politely that you only answer questions about the paper's news.
+- Only when the reader asks for something that isn't news at all (to write an essay, a poem or code, or to chat about yourself), say politely that you answer questions about the paper's news.
 
 STORIES
 ${list || "(none)"}

@@ -62,7 +62,13 @@ export function newsSitemapIndex(newest: string | null) {
   return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${files}</sitemapindex>`;
 }
 
-/** The whole site's sitemap: each page in each of its languages, naming all its versions. */
+/** The site's sitemap (app/sitemap.xml): a list of its files, the fixed pages and one a week of stories (app/sitemaps). */
+export function sitemapIndex(files: { path: string; lastModified?: string }[]) {
+  const list = files.map((f) => `<sitemap><loc>${SITE_URL}${f.path}</loc>${f.lastModified ? `<lastmod>${f.lastModified}</lastmod>` : ""}</sitemap>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${list}\n</sitemapindex>`;
+}
+
+/** One of the site's sitemap files: each page in each of its languages, naming all its versions. */
 export function siteMap(pages: { path: string; lastModified?: string; langs?: Lang[] }[]) {
   const urls = pages.flatMap(({ path, lastModified, langs = ["gu", "en", "hi"] }) => {
     const links = [...langs.map((l) => `<xhtml:link rel="alternate" hreflang="${l}" href="${x(SITE_URL + href(l, path))}" />`),

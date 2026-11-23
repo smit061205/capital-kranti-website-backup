@@ -242,6 +242,9 @@ async function unsplash(search: string): Promise<{ url: string; width: number; h
   });
 }
 
+/** why a story has no photo when the free models couldn't plan one (engine/run.ts photos() looks again later) */
+export const BUSY_PHOTO = "the free models were busy";
+
 /** A photo for a story without one, shown from Wikimedia's, Unsplash's or Pexels' own servers (4 Nov: storing each took one of the
  *  site's 50 uploads a day, while some 700 stories went up, and four in five had no photo):
  *  1. the subject's own photo, as before (a public figure, a landmark: its Wikipedia article's photo);
@@ -262,7 +265,7 @@ export async function freePhoto(sql: Sql, w: Written, storyId: string, note: (wh
     }
     const plan = await askJson(sql, { system: PLAN, user: `${w.headline}\n${w.deck}\n\n${w.body.slice(0, 1200)}`, maxTokens: 400, small: true },
       (v) => (v && typeof v === "object" ? { file: ideaOf((v as { file?: unknown }).file), symbolic: ideaOf((v as { symbolic?: unknown }).symbolic) } : null));
-    if (!plan.ok) { note("the free models were busy"); return null; }
+    if (!plan.ok) { note(BUSY_PHOTO); return null; }
     const { file, symbolic } = plan.value;
     if (file) {
       const found = await commonsSearch(file.search, 6, 1920);

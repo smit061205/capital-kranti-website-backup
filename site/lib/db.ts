@@ -133,15 +133,20 @@ export async function storiesInBoth(tier: Tier, genre: Genre, limit = 40): Promi
 }
 
 /** One more opening of a published story today (India's day). */
-export async function countRead(id: string, reader: string) {
+export async function countRead(id: string, reader: string, slots: string[]) {
   const sql = db();
   if (!sql) return;
-  // once a reader a day: `reader` is a keyed fingerprint (app/api/read), kept two days
+  // once a reader a day: `reader` is a keyed fingerprint (app/api/read), kept two days; and at most slots.length readers
+  // from one address (23 Nov: a new browser name made a new reader, so one machine could still top "most read"; many
+  // phones share one address on mobile networks, so not one an address)
   await sql.query(
     `with today as (select (now() at time zone 'Asia/Kolkata')::date as d),
-          first as (insert into read_once (h, day) select $2, d from today on conflict (h) do nothing returning 1)
-     insert into reads (story_id, day, n) select id, (select d from today), 1 from stories where id = $1 and status = 'published' and exists (select 1 from first)
-     on conflict (story_id, day) do update set n = reads.n + 1`, [id, reader]);
+          first as (insert into read_once (h, day) select $2, d from today on conflict (h) do nothing returning 1),
+          slot as (insert into read_once (h, day) select k, (select d from today) from unnest($3::text[]) k
+                     where exists (select 1 from first) and not exists (select 1 from read_once r where r.h = k) limit 1
+                   on conflict (h) do nothing returning 1)
+     insert into reads (story_id, day, n) select id, (select d from today), 1 from stories where id = $1 and status = 'published' and exists (select 1 from slot)
+     on conflict (story_id, day) do update set n = reads.n + 1`, [id, reader, slots]);
 }
 
 /** The stories opened most since yesterday morning (India's days). */
@@ -242,8 +247,22 @@ export async function archiveDays(limit = 400): Promise<{ date: string; number: 
   return rows.map((r) => ({ date: day(r.date), number: (r.number as number | null) ?? null, stories: r.stories as number, pdf: (r.pdf as string | null) ?? null }));
 }
 
-/** The published stories for the sitemaps, newest first: sinceDays for the news sitemap (Google News reads two days). */
-export async function sitemapEntries(sinceDays?: number): Promise<{ id: string; updatedAt: string; publishedAt: string; headline: string; en: string | null; hi: string | null; photo: Photo | null }[]> {
+/** The weeks (Monday, India time) that have published stories, newest first, each with its latest change: the sitemap's
+ *  files, one a week (23 Nov: one file of every story was 11.5 MB, too big for the CDN to keep, so each crawl read 15,000
+ *  stories, and it stopped at 15,000). */
+export async function sitemapWeeks(): Promise<{ week: string; lastModified: string }[]> {
+  const sql = db();
+  if (!sql) return [];
+  const rows = await sql.query(
+    `select to_char(date_trunc('week', published_at at time zone 'Asia/Kolkata'), 'YYYY-MM-DD') as week,
+            max(coalesce((checks->>'edited')::timestamptz, published_at)) as last
+       from stories where status = 'published' group by 1 order by 1 desc`);
+  return rows.map((r) => ({ week: r.week as string, lastModified: iso(r.last) }));
+}
+
+/** The published stories for the sitemaps, newest first: sinceDays for the news sitemap (Google News reads two days), or
+ *  week (its Monday, India time) for one of the site's sitemap files. */
+export async function sitemapEntries(sinceDays?: number, week?: string): Promise<{ id: string; updatedAt: string; publishedAt: string; headline: string; en: string | null; hi: string | null; photo: Photo | null }[]> {
   const sql = db();
   if (!sql) return [];
   // "last changed" is when it went up, or when the editor changed its words: not the story's own clock, which also moves
@@ -252,7 +271,10 @@ export async function sitemapEntries(sinceDays?: number): Promise<{ id: string; 
   const cols = `id, coalesce((checks->>'edited')::timestamptz, published_at) as updated_at, published_at, headline, photo, case when en_status = 'done' then en->>'headline' end as en_h, case when hi_status = 'done' then hi->>'headline' end as hi_h`;
   const rows = sinceDays
     ? await sql.query(`select ${cols} from stories where status = 'published' and published_at > now() - make_interval(days => $1) order by published_at desc limit 3000`, [sinceDays])
-    : await sql.query(`select ${cols} from stories where status = 'published' order by published_at desc limit 15000`);
+    : week
+      ? await sql.query(`select ${cols} from stories where status = 'published' and published_at >= ($1::date::timestamp at time zone 'Asia/Kolkata')
+                           and published_at < (($1::date + 7)::timestamp at time zone 'Asia/Kolkata') order by published_at desc`, [week])
+      : [];
   // the English and Hindi only when written (a copy not yet translated shows the Gujarati and isn't a version of its own)
   return rows.map((r) => ({ id: r.id as string, updatedAt: iso(r.updated_at), publishedAt: iso(r.published_at), headline: r.headline as string,
                             en: (r.en_h as string | null) || null, hi: (r.hi_h as string | null) || null, photo: (r.photo as Photo | null) ?? null }));

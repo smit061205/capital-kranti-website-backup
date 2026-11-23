@@ -60,7 +60,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
     const out = w === 360 ? await one.resize({ width: 360 }).webp({ quality: 74 }).toBuffer() : await one.jpeg({ quality: 92, mozjpeg: true }).toBuffer();
     return new Response(new Uint8Array(out), { headers: { "content-type": w === 360 ? "image/webp" : "image/jpeg", "cache-control": "public, max-age=31536000, s-maxage=31536000, immutable" } });
   }
-  if ((w === 500 || w === 720 || w === 960) && m[1] !== "pdf") {
+  if ((w === 500 || w === 720 || w === 960) && /^(jpe?g|png)$/.test(m[1])) {
     const file = await original(name, req);
     if (!file) return new Response("not found", { status: 404 });
     const small = await sharp(file).resize({ width: w, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();

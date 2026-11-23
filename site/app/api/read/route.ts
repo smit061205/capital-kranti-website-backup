@@ -15,8 +15,11 @@ export async function POST(req: Request) {
   if (own && /^[\w-]{1,80}$/.test(id)) {
     const who = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "";
     const day = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
-    const reader = createHash("sha256").update(`${process.env.DATABASE_URL ?? ""}|${who}|${req.headers.get("user-agent") ?? ""}|${id}|${day}`).digest("hex").slice(0, 32);
-    await countRead(id, reader).catch(() => {});
+    const key = (s: string) => createHash("sha256").update(`${process.env.DATABASE_URL ?? ""}|${s}`).digest("hex").slice(0, 32);
+    const reader = key(`${who}|${req.headers.get("user-agent") ?? ""}|${id}|${day}`);
+    // the address's five places a story a day (lib/db.ts countRead)
+    const slots = [0, 1, 2, 3, 4].map((k) => key(`${who}|${id}|${day}|${k}`));
+    await countRead(id, reader, slots).catch(() => {});
   }
   return new Response(null, { status: 204 });
 }

@@ -27,7 +27,8 @@ export const WEBSITE = {
   // for the writing, and the ceiling below is only a guard against a loop
   nvidiaModels: ["google/gemma-4-31b-it"],
   dailyNvidiaRequests: 20000,
-  dailyUploads: 50,
+  // the engine's photo uploads a day (50 on the free plan; on Pro each is a fraction of a paisa, 23 Nov)
+  dailyUploads: 400,
   // a paid backup for when every free model has failed (the user, 4 Nov: at most ₹1,000 a month, already in OpenRouter):
   // Gemma 4 26B on OpenRouter, the same model as the free ones, so the same Gujarati and the same checks; at most ₹30 a
   // day, the stories' writing and checking and Instagram first, the short sorting jobs only in the day's first ₹15
@@ -51,5 +52,8 @@ export const WEBSITE = {
   gemini: {
     writer: [{ id: "gemini-3.8-flash", daily: 20 }, { id: "gemini-3.6-flash", daily: 20 }, { id: "gemini-3-flash", daily: 20 }],
     lite: [{ id: "gemini-3.5-flash-lite", daily: 500 }, { id: "gemini-3.1-flash-lite", daily: 500 }],
+    /** of each Flash Lite's day, kept for readers' questions (app/api/ask; 23 Nov: Ask shared the engine's free Gemma and
+     *  failed whenever the engine had used the minute's or the day's allowance): the engine stops this many short */
+    askReserve: 75,
   },
 };

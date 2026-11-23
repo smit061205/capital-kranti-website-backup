@@ -9,9 +9,11 @@ const UA = "CapitalKranti-news/1.0 (https://www.capitalkranti.co.in; news photos
 const WIDTHS = [500, 720, 960, 1200];
 const BASE = "https://upload.wikimedia.org/wikipedia/commons";
 
+/** the picture, or null when Commons didn't send it whole in time (23 Nov: a timeout while the picture was still coming
+ *  wasn't caught, and the reader got an error instead of the photo on Commons, about 30 times a day) */
 async function fetched(url: string): Promise<ArrayBuffer | null> {
   const r = await fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
-  return r?.ok && /^image\//.test(r.headers.get("content-type") ?? "") ? r.arrayBuffer() : null;
+  return r?.ok && /^image\//.test(r.headers.get("content-type") ?? "") ? r.arrayBuffer().catch(() => null) : null;
 }
 
 export async function GET(req: Request) {
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
   const step = w <= 500 ? 500 : w <= 960 ? 960 : 1920;
   const thumb = `${BASE}/thumb/${a}/${ab}/${file}/${step}px-${file}`;
   const got = (await fetched(thumb)) ?? (await fetched(`${BASE}/${a}/${ab}/${file}`));
-  if (!got) return new Response(null, { status: 302, headers: { location: thumb, "cache-control": "public, max-age=300" } });
-  const small = await sharp(got).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
+  const small = got && await sharp(got).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer().catch(() => null);
+  if (!small) return new Response(null, { status: 302, headers: { location: thumb, "cache-control": "public, max-age=300" } });
   return new Response(new Uint8Array(small), { headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000, s-maxage=31536000, immutable" } });
 }

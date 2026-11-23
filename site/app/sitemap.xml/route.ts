@@ -1,24 +1,15 @@
-// Every page Google should know, in its three languages (stories, sections, the fixed pages). Each language version is
-// an entry of its own naming all its versions; a story or article not yet translated is listed in Gujarati only.
-// Made when asked for and kept half an hour by the CDN (lib/feeds.ts xml; 10 Nov: as a kept-ready file it was days old).
-import { archiveDays, sitemapEntries } from "@/lib/db.ts";
-import { siteMap, xml } from "@/lib/feeds.ts";
-import { langsOf } from "@/lib/meta.ts";
-import { ALL_SECTIONS } from "@/lib/sections.ts";
-import { POLICY } from "@/views/Policy.tsx";
-import { BEATS, features } from "@/lib/flagship.ts";
+// The site's sitemap: a list of its files (lib/feeds.ts sitemapIndex), the fixed pages and one a week of stories
+// (app/sitemaps). 23 Nov: one file of every story was 11.5 MB, more than the CDN keeps, so each crawl made it again from
+// 15,000 stories, and stories past 15,000 fell out; a week's file is about 2 MB. Kept half an hour by the CDN (lib/feeds.ts xml).
+import { sitemapWeeks } from "@/lib/db.ts";
+import { sitemapIndex, xml } from "@/lib/feeds.ts";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const [stories, days, flagship] = await Promise.all([sitemapEntries(), archiveDays(), features({ limit: 500 })]);
-  return xml(siteMap([
-    { path: "/" }, { path: "/latest" }, { path: "/archive" },
-    ...ALL_SECTIONS.map((k) => ({ path: `/section/${k}` })),
-    ...Object.keys(POLICY).map((p) => ({ path: `/${p}` })),
-    ...days.map((d) => ({ path: `/archive/${d.date}` })),
-    ...stories.map((s) => ({ path: `/news/${s.id}`, lastModified: s.updatedAt, langs: langsOf(s) })),
-    { path: "/aavtikal" }, ...BEATS.map((b) => ({ path: `/aavtikal/${b}` })),
-    ...flagship.map((f) => ({ path: `/aavtikal/p/${f.id}`, lastModified: f.updatedAt, langs: langsOf(f) })),
+  const weeks = await sitemapWeeks();
+  return xml(sitemapIndex([
+    { path: "/sitemaps/pages.xml", lastModified: weeks[0]?.lastModified },
+    ...weeks.map((w) => ({ path: `/sitemaps/w-${w.week}.xml`, lastModified: w.lastModified })),
   ]), 1800);
 }
