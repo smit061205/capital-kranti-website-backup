@@ -62,10 +62,11 @@ export async function count(sql: NeonQueryFunction<false, false>, kind: string, 
   return rows[0].n as number;
 }
 
-/** Vercel's free photo store allows 2,000 uploads ("advanced operations") in any 30 days, all kinds together. Counted
- *  here as `upload` (the engine's, Aavtikal's, the editor's), `share_upload` and `insta_upload`; up to 7 Nov, as
- *  Vercel's usage page showed them (all kinds, so the counts for those days are left out) (share pictures for every story then took it to 1,700). */
-const BLOB_LIMIT = 2000;
+/** The photo store's uploads ("advanced operations") in any 30 days, all kinds together. The free plan allowed 2,000; on
+ *  Pro (since 14 Nov) each is paid by use, $5 a million (vercel.com/docs/vercel-blob/usage-and-pricing, 23 Nov), so this is
+ *  only a guard against a runaway loop: 30,000 is about ₹13 a month. Counted here as `upload` (the engine's, Aavtikal's,
+ *  the editor's), `share_upload` and `insta_upload`; up to 7 Nov, as Vercel's usage page showed them. */
+const BLOB_LIMIT = 30_000;
 const BLOB_BEFORE: Record<string, number> = {
   "2026-10-25": 45, "2026-10-28": 15, "2026-10-29": 35, "2026-10-30": 18, "2026-10-31": 12, "2026-11-01": 25,
   "2026-11-02": 35, "2026-11-03": 15, "2026-11-04": 180, "2026-11-05": 410, "2026-11-06": 700, "2026-11-07": 210,

@@ -17,11 +17,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
   try { src = new URL(Buffer.from(m[1], "base64url").toString("utf8")); } catch { return new Response("not found", { status: 404 }); }
   if (!/^https?:$/.test(src.protocol) || !officialHost(src.hostname)) return new Response("not found", { status: 404 });
   const r = await fetch(src, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
-  if (!r?.ok || !/^image\//.test(r.headers.get("content-type") ?? "")) {
+  // the picture made smaller, or null when it didn't come whole in time or isn't a picture sharp can read (23 Nov: such an
+  // error reached the reader instead of the photo on the government's site)
+  const small = r?.ok && /^image\//.test(r.headers.get("content-type") ?? "")
+    ? await r.arrayBuffer().then((b) => sharp(b).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer()).catch(() => null) : null;
+  if (!small) {
     // the government's site can't be reached now: the reader is sent to the photo there (an https one), as with Commons
     return src.protocol === "https:" ? new Response(null, { status: 302, headers: { location: src.href, "cache-control": "public, max-age=300" } })
       : new Response("not found", { status: 404, headers: { "cache-control": "public, max-age=300" } });
   }
-  const small = await sharp(await r.arrayBuffer()).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
   return new Response(new Uint8Array(small), { headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000, s-maxage=31536000, immutable" } });
 }

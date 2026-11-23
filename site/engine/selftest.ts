@@ -10,7 +10,7 @@ import { parseFeed, pageText } from "./feed.ts";
 import { copiedShare, cutUnsupported, doubledWord, enough, gate, importance, lengthFor, levelOf, sentencesOf, thin, toGujarati, brokenWords, type ClusterItem, type SourceText } from "./newsroom.ts";
 import { SOURCES, sourceById } from "./sources.ts";
 import { numbersNotIn } from "./text.ts";
-import { keySet, placeTier, similarity, SAME_EVENT } from "./triage.ts";
+import { english, keySet, placeTier, similarity, SAME_EVENT } from "./triage.ts";
 import { coverTier } from "./cover.ts";
 import { commonsAt } from "./wikiphoto.ts";
 import { cutsAt } from "./reel.ts";
@@ -237,5 +237,9 @@ test("a video Reel: a sideways phone video turned here with its mark taken off, 
   assert.match(wide, /overlay=\(W-w\)\/2:330/);
   assert.match(wide, /anullsrc/);
   assert.doesNotMatch(clipArgs("in.mov", "w.png", "o.mp4", { seconds: 5, width: 1080, height: 1920, sound: true, turn: 90 }, 3500, true).join(" "), /display_rotation|transpose/);
+});
+test("an English event line loses the letters of another script a model let slip in", () => {
+  assert.equal(english("Sabarkantha cattle-reগুলোers reach Gandhinagar"), "Sabarkantha cattle-reers reach Gandhinagar");
+  assert.equal(english("Gujarat cabinet approves ₹2,000 crore  canal ગુજરાત repair"), "Gujarat cabinet approves ₹2,000 crore canal repair");
 });
 console.log(`\n${n} checks passed (${SOURCES.length} sources listed)`);

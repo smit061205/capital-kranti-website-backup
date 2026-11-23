@@ -396,13 +396,23 @@ const LITE_FLOOR = 100;
 /** Gemini Flash requests kept for Aavtikal's articles when it checks the news */
 const WRITER_KEPT = 10;
 
-export async function writeChecked(sql: Sql | null, src: SourceText[], level: Level, date: string, event: string) {
+/** `kept`: the story an earlier round wrote whose check couldn't run then (every checker busy): checked now instead of
+ *  written again (23 Nov: a busy checker threw the writer's three minutes away, and the next round wrote it all again). */
+export async function writeChecked(sql: Sql | null, src: SourceText[], level: Level, date: string, event: string, kept?: Written | null) {
   const [lo, hi] = lengthFor(level, src);
   let note = "";
   let last: { w: Written; c: Checked } | null = null;
+  if (kept) {
+    const c = await check(sql, kept, src, date);
+    if (c.busy) return { ok: false as const, why: c.problems.join("; "), retry: true, draft: kept };
+    if (c.ok) return { ok: true as const, written: kept, checked: c };
+    // its problems go to the writer, as after a first check
+    last = { w: kept, c };
+    note = `\n\nYOUR LAST VERSION HAD THESE PROBLEMS -- fix every one, using only what the sources say:\n- ${c.problems.join("\n- ")}`;
+  }
   const lite = !!sql && (await geminiRemaining(sql, "lite")) > LITE_KEPT;
   const brief = (lite && src.some((s) => s.source.lang === "gu") && (await factsOf(sql, src))) || sourcesBlock(src);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = kept ? 1 : 0; attempt < 2; attempt++) {
     const ask = { system: WRITER(lo, hi), user: `EVENT: ${event}\n\n${brief}${note}`, role: "writer" as const, temperature: 0.3, maxTokens: 12000 };
     // Flash Lite writes, a Gemma when it can't (the user, 1 Nov: a Gemma took minutes a story and often failed); never the
     // last of its day, which Aavtikal shares. A Gemma still does the checking, so the checker is never the writer.
@@ -419,8 +429,8 @@ export async function writeChecked(sql: Sql | null, src: SourceText[], level: Le
       continue;
     }
     const c = await check(sql, w, src, date);
-    // the checker couldn't run (every Gemma busy): the event waits for the next run, not the editor
-    if (c.busy) return { ok: false as const, why: c.problems.join("; "), retry: true };
+    // the checker couldn't run (every Gemma busy): the event waits for the next run, its story kept for the check
+    if (c.busy) return { ok: false as const, why: c.problems.join("; "), retry: true, draft: w };
     // checked, but shorter than any story that goes up (5 Nov): written again, else not put up
     if (c.ok && words(w.body) < MIN_WORDS * 0.9) {
       last = { w, c: { ...c, ok: false, problems: [`too short: ${words(w.body)} words`] } };

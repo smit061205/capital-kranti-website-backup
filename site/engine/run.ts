@@ -25,7 +25,7 @@ import { indiaDate, linkPhoto, photoOf, saveLive } from "./publish.ts";
 import { sourceById } from "./sources.ts";
 import { alertBreaking } from "../lib/push.ts";
 import { birthdays, leaders } from "../lib/leaders.ts";
-import { background, fitsStory, freePhoto, leadPhoto, notPhoto, UNFIT } from "./wikiphoto.ts";
+import { background, BUSY_PHOTO, fitsStory, freePhoto, leadPhoto, notPhoto, UNFIT } from "./wikiphoto.ts";
 import { cluster, nearEvent, placeTier, sameEvent, triage, type Triage } from "./triage.ts";
 
 const url = process.env.DATABASE_URL;
@@ -200,13 +200,16 @@ async function writeOne(c: Record<string, any>): Promise<"stop" | "busy" | void>
        reason = case when write_tries >= 2 then 'too little to write from' else reason end where id = $1`, [c.id]);
     return;
   }
-  log(`  writing ${c.id} (${level}, ${imp}): ${c.event}`);
-  const res = await writeChecked(sql, src, level, indiaDate(), c.event);
+  // a story an earlier round wrote, kept while the check couldn't run, is checked instead of written again (six hours at most)
+  const [kept] = await sql.query(`select draft->'written' as w from clusters where id = $1 and (draft->>'at')::timestamptz > now() - interval '6 hours'`, [c.id]);
+  log(`  ${kept?.w ? "checking the kept story of" : "writing"} ${c.id} (${level}, ${imp}): ${c.event}`);
+  const res = await writeChecked(sql, src, level, indiaDate(), c.event, kept?.w ?? null);
   wrote++;
   // not written, or written and still failing its checks: it doesn't go up, and it's tried again up to three times
   if (!res.ok) {
     log(`    not written${"retry" in res && res.retry ? " (the free models are busy: next run)" : ""}: ${res.why}`);
     if (res.stop) return "stop";
+    if ("draft" in res && res.draft) await sql.query(`update clusters set draft = $2 where id = $1`, [c.id, JSON.stringify({ written: res.draft, at: new Date().toISOString() })]);
     if ("retry" in res && res.retry) return "busy";
     // 29 Oct: a gold-price story the models kept getting wrong took four minutes of every round
     await sql.query(`update clusters set write_tries = write_tries + 1,
@@ -227,7 +230,7 @@ async function writeOne(c: Record<string, any>): Promise<"stop" | "busy" | void>
                         holdReason: null, en: null, hi: null, translated: false, photo });
   // no photo: photos() looks for one (not for sensitive news)
   await sql.query(`update stories set photo_tried = $3, photo_why = $2 where id = $1`, [id, photoWhy, !!photo || !!c.sensitive]);
-  await sql.query(`update clusters set state = $2, story_id = $3, reason = $4 where id = $1`, [c.id, "published", id, null]);
+  await sql.query(`update clusters set state = $2, story_id = $3, reason = $4, draft = null where id = $1`, [c.id, "published", id, null]);
   await touched(sql);
   log(`    published${checked.cut ? ` (${checked.cut} unsupported line(s) cut)` : ""}: ${w.headline}`);
   // breaking news: an alert to the phones that asked (lib/push.ts)
@@ -297,7 +300,7 @@ async function photos(until = finish, most = 4) {
   const rows = await sql.query(
     `select s.id, s.kicker, s.headline, s.deck, s.body from stories s left join clusters c on c.story_id = s.id
       where s.origin = 'live' and s.status = 'published' and s.photo is null and not s.photo_tried and not coalesce(c.sensitive, false)
-       and s.published_at > now() - interval '36 hours' order by s.importance desc nulls last, s.published_at desc limit $1`, [most]);
+       and s.published_at > now() - interval '36 hours' order by s.photo_why is not null, s.importance desc nulls last, s.published_at desc limit $1`, [most]);
   let added = 0;
   for (const r of rows) {
     if (Date.now() > until) break;
@@ -314,8 +317,10 @@ async function photos(until = finish, most = 4) {
     }
     let why: string | null = null;
     const free = await freePhoto(sql, { kicker: r.kicker, headline: r.headline, deck: r.deck, body: r.body, caption: "", model: "" }, r.id, (x) => { why = x; });
+    // looked again in a later round when the free models were only busy (23 Nov: those were marked looked-at, and two in
+    // five of the day's stories went without a photo for that alone), after the stories not yet looked at
     await sql.query(
-      `update stories set photo_tried = true, photo = coalesce($2::jsonb, photo), caption = coalesce($3, caption), photo_why = $6,
+      `update stories set photo_tried = ($2::jsonb is not null or $6::text is distinct from '${BUSY_PHOTO}'), photo = coalesce($2::jsonb, photo), caption = coalesce($3, caption), photo_why = $6,
           checks = case when $2::jsonb is not null then coalesce(checks, '{}'::jsonb) || '{"photo_fit": true}' else checks end,
           en = case when en is not null and $4::text is not null then jsonb_set(en, '{caption}', to_jsonb($4::text)) else en end,
           hi = case when hi is not null and $5::text is not null then jsonb_set(hi, '{caption}', to_jsonb($5::text)) else hi end,

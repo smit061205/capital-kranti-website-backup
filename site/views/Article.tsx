@@ -143,8 +143,10 @@ export default async function Article({ id, lang }: { id: string; lang: Lang }) 
           {more.length > 0 && <MoreOn stories={more} lang={lang} />}
           <div className="srcbox">
             <h2>{t(lang, "srcTitle")}</h2>
+            {/* each outlet once, with its first report (23 Nov: two reports from one outlet showed its name twice) */}
             {s.sources.length > 1 ? (
-              <ul className="srcs">{s.sources.map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noopener">{x.name}</a></li>)}</ul>
+              <ul className="srcs">{s.sources.filter((x, i, all) => all.findIndex((y) => y.name === x.name) === i)
+                .map((x) => <li key={x.url}><a href={x.url} target="_blank" rel="noopener">{x.name}</a></li>)}</ul>
             ) : s.source ? <a href={s.source.url} target="_blank" rel="noopener">{s.source.name}{s.source.office ? `, ${s.source.office}` : ""}</a>
                       : <span>{t(lang, "desk")}</span>}
             <a className="report" href={mail}><Flag />{t(lang, "report")}</a>

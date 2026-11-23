@@ -7,7 +7,7 @@ import { db } from "@/lib/db.ts";
 import { count } from "@/lib/write.ts";
 
 export const maxDuration = 60;
-const DAILY_UPLOADS = Number(process.env.CK_DAILY_UPLOADS ?? 50);
+const DAILY_UPLOADS = Number(process.env.CK_DAILY_UPLOADS ?? 400);
 const TYPES: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", pdf: "application/pdf" };
 
 export async function POST(req: Request) {
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   const existing = await head(name).catch(() => null);
   if (existing) return Response.json({ url: `/media/${name}`, reused: true });
   const today = await count(sql, "upload", 0);
-  if (today >= DAILY_UPLOADS) return Response.json({ error: `today's ${DAILY_UPLOADS} uploads are used (the free photo store's ceiling)` }, { status: 429 });
+  if (today >= DAILY_UPLOADS) return Response.json({ error: `today's ${DAILY_UPLOADS} uploads are used` }, { status: 429 });
   const body = await req.arrayBuffer();
   if (!body.byteLength || body.byteLength > 4_000_000) return Response.json({ error: "a file between 1 byte and 4 MB" }, { status: 413 });
   await put(name, body, { access: "private", contentType: TYPES[m[2]], addRandomSuffix: false, allowOverwrite: true });
