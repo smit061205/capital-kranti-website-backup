@@ -357,8 +357,9 @@ async function askFree<T>(sql: Sql | null, a: Ask, check: (v: unknown) => T | nu
     why = `${model}: JSON without what was asked for`;
     whys.push(why);
   }
-  // nothing but busy or missing models: try again next run, it's not the story's fault
-  const busy = whys.length > 0 && whys.every((w) => /: (404|408|429|500|502|503|504) /.test(w));
+  // nothing but busy, used-up or missing models: try again later, it's not the story's fault (24 Nov: "its route's free
+  // requests for today are used up" counted as the story's failure, and good events were dropped after three of those)
+  const busy = whys.length > 0 && whys.every((w) => /: (404|408|429|500|502|503|504) |free requests for today are used up/.test(w));
   return { ok: false, why: whys.join(" | ") || why, busy };
 }
 

@@ -6,6 +6,26 @@ The paper's website and its Aavtikal section, with their own news engine. Split 
 
 ## Where it stands
 
+### What changed on 24 Nov (wasted AI requests and page rebuilds)
+
+- The paid backup reaches its ₹30 every day (`/api/status?full=1`, `usage` kind `paid_paise`), so a wasted request is
+  often a paid one: askJson falls through to the paid Gemma when the free ones fail.
+- **Writing:** a story whose writer failed only because the free routes were used up or busy now waits (`ai.ts` counts
+  "used up" as busy); before, it used one of its three tries and good events were dropped. An event with too little to
+  write from even with Wikipedia's most is sent back without any AI question (`BACKGROUND_MOST`), and the "which reports
+  are about this event" question is asked once, not twice.
+- **"Already up?" (sameEvent):** an event whose question got no answer waits 45 minutes (`state` key `twin_wait:<id>`)
+  instead of being asked every round.
+- **Photos:** a search the busy models couldn't answer is tried again after an hour, three times at most
+  (`checks.photo_busy_at`, `photo_busy_n`).
+- **Translations:** a failed one waits 20, 40, then 60 minutes (`checks.translate_at`), and no longer marks the story
+  changed (its three pages were made again for nothing).
+- **Aavtikal pages:** an article's pages renew once a day, and at once through `/api/refresh` when it's new or changed
+  (they renewed every hour: about 1,150 page saves a day); the desk marks an article changed only when its picture,
+  figures or status changed. The section lists renew hourly and with any article change.
+- Vercel's bill is mostly story pages made again after each deploy (78% of their saves are old stories): keep merging
+  website changes together.
+
 ### What changed on 23 Nov (bug fixes; nothing new spent on AI)
 
 - **Ask the newsroom** answered "too busy" most of the day: it shared the engine's free Gemma and its per-minute

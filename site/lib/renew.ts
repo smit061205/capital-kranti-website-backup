@@ -3,6 +3,7 @@
 // engines' crawlers; that went past Vercel's free 200,000 "ISR writes" a month). Now only the pages that list stories are
 // renewed, and a story's own page only when it's new or was changed; the rest renew themselves once a week (news/[id]).
 import { revalidateTag } from "next/cache";
+import { BEATS } from "./flagship.ts";
 import { SECTIONS } from "./sections.ts";
 
 const LANGS = ["", "/en", "/hi"];
@@ -19,6 +20,10 @@ const BUSY = new Set(["/", "/latest"]);
 /** a story's own page, in the three languages */
 export const storyPaths = (id: string): string[] => LANGS.map((l) => `${l}/news/${id}`);
 export const classifiedPaths = (): string[] => LANGS.map((l) => `${l}/classifieds`);
+/** an Aavtikal article's own page, in the three languages */
+export const articlePaths = (id: string): string[] => LANGS.map((l) => `${l}/aavtikal/p/${id}`);
+/** Aavtikal's front and its sections, in the three languages */
+export const aavtikalPaths = (): string[] => LANGS.flatMap((l) => [`${l}/aavtikal`, ...BEATS.map((b) => `${l}/aavtikal/${b}`)]);
 
 /** These pages renewed at their next visit (the tag Next gives every page for its address). The busy pages and the
  *  stories' own are marked stale: the reader gets the kept page at once and the next reader the new one. The quieter
