@@ -106,6 +106,10 @@ async function advance() {
 
 /** stories written this round, across its two writing passes */
 let wrote = 0;
+/** when a story last couldn't be written because the free models were busy or used up: no writer begins another for three
+ *  minutes (24 Nov: the other writers and the second pass went on, each spending a question or two before the same answer) */
+let busyAt = 0;
+const writingRests = () => Date.now() - busyAt < 3 * 60_000;
 /** the events being written right now, so two writers don't take one event told two ways at once */
 const writing: { event: string; keys: string[] }[] = [];
 
@@ -115,6 +119,7 @@ async function write(until = deadline) {
   const left = await aiLeft(sql);
   const can = Math.min(PER_RUN, Math.floor((left - RESERVE) / 5));
   if (can <= 0) { log(`  writing: waits (${left} free requests left today)`); return; }
+  if (writingRests()) { log("  writing: waits, the free models were busy a few minutes ago"); return; }
   // today's news first: a day-old event goes after anything newer, however big it scored; Gujarat's news a point and a
   // half ahead of the rest (5 Nov: a Gujarati paper's own state's news should not wait behind the nation's)
   // an event whose "already up?" question got no answer waits 45 minutes (24 Nov: the same few were asked every round, each
@@ -125,7 +130,7 @@ async function write(until = deadline) {
     order by write_tries, first_seen > now() - interval '12 hours' desc, score + case when tier = 'gujarat' then 1.5 else 0 end desc, first_seen asc limit ${PER_RUN * 8}`);
   let next = 0, stopped = false;
   const writer = async () => {
-    while (!stopped && wrote < can && Date.now() <= until && next < ready.length) {
+    while (!stopped && !writingRests() && wrote < can && Date.now() <= until && next < ready.length) {
       const c = ready[next++];
       const mine = { event: c.event as string, keys: (c.keys ?? []) as string[] };
       // another writer has its twin: it waits for the next pass, when the twin is up and sameEvent finds it
@@ -137,7 +142,7 @@ async function write(until = deadline) {
       try {
         const r = await writeOne(c);
         if (r === "stop") stopped = true;
-        if (r === "busy") return;
+        if (r === "busy") { busyAt = Date.now(); return; }
       } finally { writing.splice(writing.indexOf(mine), 1); }
     }
   };
