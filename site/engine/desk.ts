@@ -932,12 +932,16 @@ async function lookAgain(sql: Sql, log: (s: string) => void): Promise<"none" | "
   const status = !photo && r.status === "published" ? "held" : photo && waiting ? "published" : r.status as string;
   if (status !== r.status) log(status === "held" ? "  off the site until it has a real picture" : "  back on the site with a real picture");
   const fix = (w: Words3 | null, cap: string | undefined) => w && { ...w, caption: cap ?? w.caption, body: refigure(w.body, figs.length, drop) };
+  // marked changed only when what a reader sees changed (24 Nov: every look marked the article changed, so its three pages
+  // were made again for nothing)
+  const changed = JSON.stringify(photo ?? null) !== JSON.stringify(old ?? null) || caption !== r.caption || status !== r.status || drop.size > 0;
   await sql.query(
     `update features set photo = $2, caption = $3, body = $4, figures = $5, en = $6, hi = $7, status = $10,
-       checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('cover', $8::text, 'cover_tried', $9::text, 'held_for', $11::text), updated_at = now() where id = $1`,
+       checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('cover', $8::text, 'cover_tried', $9::text, 'held_for', $11::text),
+       updated_at = case when $12 then now() else updated_at end where id = $1`,
     [r.id, photo ? JSON.stringify(photo) : null, caption, refigure(r.body, figs.length, drop), JSON.stringify(figs.filter((_, i) => !drop.has(i + 1))),
-     en ? JSON.stringify(fix(en, enCap)) : null, hi ? JSON.stringify(fix(hi, hiCap)) : null, real ? COVER_CHECKED : "none", coverTry(), status, !photo && status === "held" ? "picture" : ""]);
-  await touched(sql);
+     en ? JSON.stringify(fix(en, enCap)) : null, hi ? JSON.stringify(fix(hi, hiCap)) : null, real ? COVER_CHECKED : "none", coverTry(), status, !photo && status === "held" ? "picture" : "", changed]);
+  if (changed) await touched(sql);
   return "done";
 }
 

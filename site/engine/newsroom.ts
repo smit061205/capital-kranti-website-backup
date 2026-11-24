@@ -143,10 +143,12 @@ export const thin = (level: Level, src: SourceText[]) => longestNews(src) < WORD
 /** How much there is to tell, in words: the longest report, half of each other one (the same facts told again, with a few
  *  of their own), and a paragraph of background when Wikipedia gave some (4 Nov: a story from a feed's three lines was two
  *  short paragraphs) */
+/** the most a background paragraph from Wikipedia counts for */
+export const BACKGROUND_MOST = 120;
 export function material(src: SourceText[]): number {
   const news = src.filter((s) => !s.background).map(wordsIn).sort((a, b) => b - a);
   const bg = src.find((s) => s.background);
-  return (news[0] ?? 0) + Math.round(news.slice(1).reduce((t, n) => t + n, 0) * 0.5) + (bg ? Math.min(120, Math.round(wordsIn(bg) * 0.5)) : 0);
+  return (news[0] ?? 0) + Math.round(news.slice(1).reduce((t, n) => t + n, 0) * 0.5) + (bg ? Math.min(BACKGROUND_MOST, Math.round(wordsIn(bg) * 0.5)) : 0);
 }
 /** Enough to tell for a story of MIN_WORDS without padding it out (5 Nov: a story asked for more than its sources held was
  *  padded, its padding cut by the check, and two short paragraphs went up) */

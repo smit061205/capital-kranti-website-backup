@@ -7,7 +7,7 @@
 import { db } from "../../../lib/db.ts";
 import { HUB, INDEXNOW_KEY } from "../../../lib/feeds.ts";
 import { INDEXABLE, SITE_URL } from "../../../lib/site.ts";
-import { listPaths, renew, storyPaths } from "../../../lib/renew.ts";
+import { aavtikalPaths, articlePaths, listPaths, renew, storyPaths } from "../../../lib/renew.ts";
 import { prepared } from "../../../lib/write.ts";
 
 export const dynamic = "force-dynamic";
@@ -32,9 +32,12 @@ export async function POST() {
   const since = new Date(Number.isFinite(at.refreshed_at) ? at.refreshed_at : now - 6 * 3600_000).toISOString();
   const recent = await sql.query(`select id, status, en_status, hi_status, published_at > now() - interval '2 hours' as fresh from stories
     where published_at > $1 or updated_at > $1 order by published_at desc limit 120`, [since]);
-  renew([...(lists ? listPaths() : []), ...recent.flatMap((r) => storyPaths(r.id as string))]);
+  // and Aavtikal's articles new or changed, with its lists (24 Nov: they renewed themselves every hour instead)
+  const arts = await sql.query(`select id from features where published_at > $1 or updated_at > $1 order by updated_at desc limit 40`, [since]);
+  renew([...(lists ? listPaths() : []), ...recent.flatMap((r) => storyPaths(r.id as string)),
+         ...(arts.length ? aavtikalPaths() : []), ...arts.flatMap((r) => articlePaths(r.id as string))]);
   const told = await tellSearch(recent.filter((r) => r.fresh && r.status === "published"));
-  return Response.json({ refreshed: true, lists, stories: recent.length, told });
+  return Response.json({ refreshed: true, lists, stories: recent.length, articles: arts.length, told });
 }
 
 /** The search engines and feed readers that listen are told of the new stories at once (13 Nov): IndexNow carries each

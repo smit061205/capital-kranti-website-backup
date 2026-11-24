@@ -20,7 +20,7 @@ import { pollUpdates, tell } from "../lib/telegram.ts";
 import { touched } from "../lib/write.ts";
 import { aiLeft, aiNotes, aiUsed, freeModels, groqModels, nvidiaTimes, stopAiAt } from "./ai.ts";
 import { collect } from "./collect.ts";
-import { STALE_H, STRAY, aboutEvent, enough, gate, gather, importance, levelOf, material, mendLetters, thin, translate, translateBoth, writeChecked, type ClusterItem, type Debunk } from "./newsroom.ts";
+import { BACKGROUND_MOST, MIN_WORDS, STALE_H, STRAY, aboutEvent, enough, gate, gather, importance, levelOf, material, mendLetters, thin, translate, translateBoth, writeChecked, type ClusterItem, type Debunk } from "./newsroom.ts";
 import { indiaDate, linkPhoto, photoOf, saveLive } from "./publish.ts";
 import { sourceById } from "./sources.ts";
 import { alertBreaking } from "../lib/push.ts";
@@ -117,7 +117,11 @@ async function write(until = deadline) {
   if (can <= 0) { log(`  writing: waits (${left} free requests left today)`); return; }
   // today's news first: a day-old event goes after anything newer, however big it scored; Gujarat's news a point and a
   // half ahead of the rest (5 Nov: a Gujarati paper's own state's news should not wait behind the nation's)
+  // an event whose "already up?" question got no answer waits 45 minutes (24 Nov: the same few were asked every round, each
+  // time through every free model and the paid one, and took the first writing places)
   const ready = await sql.query(`select id, event, keys, tier, genres, sensitive, score, first_seen, write_tries from clusters where state = 'confirmed'
+    and not exists (select 1 from state where key = 'twin_wait:' || clusters.id
+      and case when key like 'twin\\_wait:%' then value::timestamptz end > now() - interval '45 minutes')
     order by write_tries, first_seen > now() - interval '12 hours' desc, score + case when tier = 'gujarat' then 1.5 else 0 end desc, first_seen asc limit ${PER_RUN * 8}`);
   let next = 0, stopped = false;
   const writer = async () => {
@@ -170,7 +174,11 @@ async function writeOne(c: Record<string, any>): Promise<"stop" | "busy" | void>
   }
   const twin = await sameEvent(sql, { id: c.id, event: c.event, keys: c.keys ?? [] });
   // not known whether it's already up: it waits for a later round
-  if (twin === "unsure") { log(`    the free models couldn't say whether it's already up: next run: ${c.event}`); return; }
+  if (twin === "unsure") {
+    await sql.query(`insert into state (key, value) values ($1, now()::text) on conflict (key) do update set value = excluded.value`, [`twin_wait:${c.id}`]);
+    log(`    the free models couldn't say whether it's already up: asked again in 45 minutes: ${c.event}`);
+    return;
+  }
   if (twin) {
     // its reports join the story already up (the watch step reads them for changes) instead of a second story
     await sql.query(`update items set cluster_id = $2 where cluster_id = $1`, [c.id, twin.id]);
@@ -178,18 +186,36 @@ async function writeOne(c: Record<string, any>): Promise<"stop" | "busy" | void>
     log(`    same event as ${twin.story}: ${c.event}`);
     return;
   }
-  // only the reports about this event (5 Nov: other incidents filed with it went into its story)
-  let src = await aboutEvent(sql, c.event, await gather(items));
   // only a few lines to write from: the other reports of the same event, filed apart, then Wikipedia's lines on its subject
   // for a paragraph of background (4 Nov: a story from a feed's three lines came out two short paragraphs)
+  let src = await gather(items);
+  // the other reports of the same event, filed apart: looked for once
+  let more: ClusterItem[] | null = null;
+  const join = async (): Promise<ClusterItem[]> => {
+    const found = await nearReports(c);
+    more = found;
+    if (found.length) src = await gather([...items, ...found]);
+    return found;
+  };
+  if (thin(level, src)) await join();
+  // too little even with Wikipedia's most: it waits for more reports, and no AI is asked (24 Nov: each such event was
+  // asked about twice a round, three rounds, before it was dropped)
+  if (src.length && material(src) + BACKGROUND_MOST < MIN_WORDS * 0.9) {
+    log(`    too little to write from yet (${material(src)} words): ${c.event}`);
+    await sql.query(`update clusters set write_tries = write_tries + 1,
+       state = case when write_tries >= 2 then 'dropped' else state end,
+       reason = case when write_tries >= 2 then 'too little to write from' else reason end where id = $1`, [c.id]);
+    return;
+  }
+  // only the reports about this event (5 Nov: other incidents filed with it went into its story), asked once
+  src = await aboutEvent(sql, c.event, src);
+  if (thin(level, src) && more === null && (await join()).length) src = await aboutEvent(sql, c.event, src);
   if (thin(level, src)) {
-    const more = await nearReports(c);
-    if (more.length) src = await aboutEvent(sql, c.event, await gather([...items, ...more]));
-    if (thin(level, src) && !c.sensitive) {
+    if (!c.sensitive) {
       const bg = await background(sql, c.event, items.map((i) => `${i.title}. ${i.summary}`).join("\n").slice(0, 1500)).catch(() => null);
       if (bg) src = [...src, bg];
     }
-    log(`    few lines to write from: ${more.length} report(s) of the same event filed apart${src.some((s) => s.background) ? ", Wikipedia's background" : ""}`);
+    log(`    few lines to write from: ${(more as ClusterItem[] | null)?.length ?? 0} report(s) of the same event filed apart${src.some((s) => s.background) ? ", Wikipedia's background" : ""}`);
   }
   if (!src.length) { await sql.query(`update clusters set state = 'dropped', reason = 'no source text to write from' where id = $1`, [c.id]); return; }
   // too little for a full story: it waits for more reports, three rounds at most (5 Nov: no more two-paragraph stories)
@@ -300,7 +326,9 @@ async function photos(until = finish, most = 4) {
   const rows = await sql.query(
     `select s.id, s.kicker, s.headline, s.deck, s.body from stories s left join clusters c on c.story_id = s.id
       where s.origin = 'live' and s.status = 'published' and s.photo is null and not s.photo_tried and not coalesce(c.sensitive, false)
-       and s.published_at > now() - interval '36 hours' order by s.photo_why is not null, s.importance desc nulls last, s.published_at desc limit $1`, [most]);
+       and s.published_at > now() - interval '36 hours'
+       and (s.photo_why is distinct from '${BUSY_PHOTO}' or coalesce((s.checks->>'photo_busy_at')::timestamptz, 'epoch') < now() - interval '1 hour')
+     order by s.photo_why is not null, s.importance desc nulls last, s.published_at desc limit $1`, [most]);
   let added = 0;
   for (const r of rows) {
     if (Date.now() > until) break;
@@ -317,11 +345,15 @@ async function photos(until = finish, most = 4) {
     }
     let why: string | null = null;
     const free = await freePhoto(sql, { kicker: r.kicker, headline: r.headline, deck: r.deck, body: r.body, caption: "", model: "" }, r.id, (x) => { why = x; });
-    // looked again in a later round when the free models were only busy (23 Nov: those were marked looked-at, and two in
-    // five of the day's stories went without a photo for that alone), after the stories not yet looked at
+    // looked again when the free models were only busy (23 Nov: those were marked looked-at, and two in five of the day's
+    // stories went without a photo for that alone), after the stories not yet looked at: an hour later, three times at most
+    // (24 Nov: asked again every 20 seconds while the models were busy, each time through every free model and the paid one)
     await sql.query(
-      `update stories set photo_tried = ($2::jsonb is not null or $6::text is distinct from '${BUSY_PHOTO}'), photo = coalesce($2::jsonb, photo), caption = coalesce($3, caption), photo_why = $6,
-          checks = case when $2::jsonb is not null then coalesce(checks, '{}'::jsonb) || '{"photo_fit": true}' else checks end,
+      `update stories set photo_tried = ($2::jsonb is not null or $6::text is distinct from '${BUSY_PHOTO}' or coalesce((checks->>'photo_busy_n')::int, 0) >= 2),
+          photo = coalesce($2::jsonb, photo), caption = coalesce($3, caption), photo_why = $6,
+          checks = case when $2::jsonb is not null then coalesce(checks, '{}'::jsonb) || '{"photo_fit": true}'
+                        when $6::text = '${BUSY_PHOTO}' then coalesce(checks, '{}'::jsonb) || jsonb_build_object('photo_busy_at', now(), 'photo_busy_n', coalesce((checks->>'photo_busy_n')::int, 0) + 1)
+                        else checks end,
           en = case when en is not null and $4::text is not null then jsonb_set(en, '{caption}', to_jsonb($4::text)) else en end,
           hi = case when hi is not null and $5::text is not null then jsonb_set(hi, '{caption}', to_jsonb($5::text)) else hi end,
           updated_at = case when $2::jsonb is not null then now() else updated_at end
@@ -500,11 +532,14 @@ async function translations(until = deadline, early = false) {
   if (can <= 0) return 0;
   const gu = (c: "en" | "hi") => `concat_ws(' ', ${c}->>'kicker', ${c}->>'headline', ${c}->>'deck', ${c}->>'body') ~ '[઀-૿]'`;
   const rows = await sql.query(
-    `select * from (select id, origin, kicker, headline, deck, body, caption, published_at, updated_at, translate_fails,
+    `select * from (select id, origin, kicker, headline, deck, body, caption, published_at, updated_at, translate_fails, checks->>'translate_at' as translate_at,
                            en_status = 'done' and not ${gu("en")} as en_ok, hi_status = 'done' and not ${gu("hi")} as hi_ok from stories
                      where status = 'published' and published_at > now() - interval '30 days') s
       where (origin = 'live' and published_at > now() - interval '3 days' and not (en_ok and hi_ok)
          or origin <> 'live' and not hi_ok) and translate_fails < $2
+        -- a failed one waits 20 minutes, then 40, then 60 (24 Nov: asked again every 20 seconds while the models were busy,
+        -- its four tries were gone in a minute or two and it was never translated)
+        and (translate_fails = 0 or coalesce(translate_at::timestamptz, 'epoch') < now() - make_interval(mins => 20 * translate_fails))
       order by origin = 'live' desc, updated_at > now() - interval '1 hour', published_at desc limit $1`, [can, early ? 1 : 4]);
   let done = 0;
   const one = async (r: (typeof rows)[number]) => {
@@ -516,7 +551,10 @@ async function translations(until = deadline, early = false) {
     const failed = (!r.en_ok && r.origin === "live" && !en) || (!r.hi_ok && !hi);
     await sql.query(
       `update stories set en = coalesce($2::jsonb, en), en_status = case when $2::jsonb is not null then 'done' else en_status end,
-          hi = coalesce($3::jsonb, hi), hi_status = case when $3::jsonb is not null then 'done' else hi_status end, updated_at = now(),
+          hi = coalesce($3::jsonb, hi), hi_status = case when $3::jsonb is not null then 'done' else hi_status end,
+          -- changed only when a translation came (24 Nov: a failed try marked the story changed, and its three pages were made again)
+          updated_at = case when $2::jsonb is not null or $3::jsonb is not null then now() else updated_at end,
+          checks = case when $4 = 1 then coalesce(checks, '{}'::jsonb) || jsonb_build_object('translate_at', now()) else checks end,
           translate_fails = translate_fails + $4
         where id = $1`, [r.id, en ? JSON.stringify(en) : null, hi ? JSON.stringify(hi) : null, failed ? 1 : 0]);
     if (en || hi) done++;
@@ -553,6 +591,7 @@ async function prune() {
   await sql.query(`update items set summary = '', body = null where ${old} and published_at is null and (summary <> '' or body is not null)`);
   // the "not already up" answers of events no longer waiting to be written (triage.ts sameEvent)
   await sql.query(`delete from state where key like 'twin:%' and substr(key, 6) not in (select id from clusters where state = 'confirmed')`);
+  await sql.query(`delete from state where key like 'twin\\_wait:%' and case when key like 'twin\\_wait:%' then value::timestamptz end < now() - interval '1 day'`);
   // the readers' day-old fingerprints (app/api/read)
   await sql.query(`delete from read_once where day < (now() at time zone 'Asia/Kolkata')::date - 1`);
   await sql.query(`insert into state (key, value) values ('pruned', $1) on conflict (key) do update set value = excluded.value`, [day]);

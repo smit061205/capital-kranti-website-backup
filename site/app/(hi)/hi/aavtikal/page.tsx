@@ -1,5 +1,6 @@
 import { FlFront, flMeta } from "@/views/Flagship.tsx";
 
-export const revalidate = 600;
+// an hour, and at once when an article is new or changed (app/api/refresh, 24 Nov)
+export const revalidate = 3600;
 export const generateMetadata = () => flMeta("hi", "");
 export default function Page() { return <FlFront lang="hi" />; }
