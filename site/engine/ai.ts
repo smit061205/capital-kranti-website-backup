@@ -330,6 +330,9 @@ async function askFree<T>(sql: Sql | null, a: Ask, check: (v: unknown) => T | nu
       // busy, gone, or too slow: set aside for a while, ask the next
       // ("rate-limited upstream" asks to retry shortly: a minute; anything else longer)
       if ([404, 408, 429, 500, 502, 503, 504].includes(res.status)) resting.set(model, Date.now() + (res.status === 429 || res.status === 500 ? 60_000 : REST_MS));
+      // a model its provider has retired (27 Nov: NVIDIA's Gemma 4 31B answered 410 "reached its end of life" from 24 Nov,
+      // and was asked about 6,000 times a day): not asked again today
+      if (res.status === 410) resting.set(model, Date.now() + 24 * 3600_000);
       // NVIDIA refusing the key: not asked again today; refusing a request: set aside a quarter of an hour (5 Nov: one refusal
       // set it aside for the day, the round's log didn't say why)
       if (isNvidia(model)) {
@@ -359,7 +362,7 @@ async function askFree<T>(sql: Sql | null, a: Ask, check: (v: unknown) => T | nu
   }
   // nothing but busy, used-up or missing models: try again later, it's not the story's fault (24 Nov: "its route's free
   // requests for today are used up" counted as the story's failure, and good events were dropped after three of those)
-  const busy = whys.length > 0 && whys.every((w) => /: (404|408|429|500|502|503|504) |free requests for today are used up/.test(w));
+  const busy = whys.length > 0 && whys.every((w) => /: (404|408|410|429|500|502|503|504) |free requests for today are used up/.test(w));
   return { ok: false, why: whys.join(" | ") || why, busy };
 }
 

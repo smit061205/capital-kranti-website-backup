@@ -16,6 +16,10 @@ on:
         description: "Also time each AI route on real-sized work (aiprobe.ts)"
         type: boolean
         default: false
+      nvidia:
+        description: "Have each NVIDIA model write the same Gujarati story (nvprobe.ts)"
+        type: boolean
+        default: false
 
 concurrency:
   group: site-engine-try-${{ github.ref }}
@@ -49,8 +53,13 @@ jobs:
           GOOGLE_AI_KEY: ${{ secrets.GOOGLE_AI_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: node --experimental-strip-types --no-warnings site/engine/aiprobe.ts
+      - name: Each NVIDIA model writes one Gujarati story
+        if: ${{ github.event.inputs.nvidia == 'true' }}
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: node --experimental-strip-types --no-warnings site/engine/nvprobe.ts
       - name: Dry run (stores nothing)
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.nvidia != 'true' }}
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GOOGLE_AI_KEY: ${{ secrets.GOOGLE_AI_KEY }}
